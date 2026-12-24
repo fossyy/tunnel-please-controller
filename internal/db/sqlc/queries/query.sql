@@ -83,6 +83,45 @@ refreshed AS (
 SELECT c.id AS user_id, c.ssh_identifier
 FROM canonical c;
 
+-- name: GetVerifiedUserBySSHIdentifier :one
+SELECT id, ssh_identifier, require_password, forwarding_password_hash
+FROM public."user"
+WHERE ssh_identifier = $1
+  AND email_verified = true;
+
+-- name: GetUserProfile :one
+SELECT id, name, email, ssh_identifier, require_password, forwarding_password_hash
+FROM public."user"
+WHERE ssh_identifier = $1;
+
+-- name: ListSSHKeysByUserID :many
+SELECT id, name, public_key, fingerprint, created_at
+FROM public.ssh_key
+WHERE user_id = $1
+ORDER BY created_at ASC, id ASC;
+
+-- name: CountSSHKeysByUserID :one
+SELECT COUNT(*)::bigint
+FROM public.ssh_key
+WHERE user_id = $1;
+
+-- name: CreateSSHKey :one
+INSERT INTO public.ssh_key (id, user_id, name, public_key, fingerprint)
+VALUES (@id, @user_id, @name, @public_key, @fingerprint)
+RETURNING id, name, public_key, fingerprint, created_at;
+
+-- name: DeleteSSHKey :execrows
+DELETE FROM public.ssh_key
+WHERE id = @id
+  AND user_id = @user_id;
+
+-- name: UpdateUserAuthSettings :exec
+UPDATE public."user"
+SET require_password = @require_password,
+    forwarding_password_hash = @forwarding_password_hash,
+    updated_at = now()
+WHERE id = @id;
+
 -- name: GetUserIdentity :one
 SELECT id, ssh_identifier, email
 FROM public."user"

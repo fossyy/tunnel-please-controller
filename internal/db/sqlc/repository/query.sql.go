@@ -11,6 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countSSHKeysByUserID = `-- name: CountSSHKeysByUserID :one
+SELECT COUNT(*)::bigint
+FROM public.ssh_key
+WHERE user_id = $1
+`
+
+func (q *Queries) CountSSHKeysByUserID(ctx context.Context, userID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countSSHKeysByUserID, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createRefreshToken = `-- name: CreateRefreshToken :exec
 INSERT INTO public.refresh_token (id, user_id, family_id, token_hash, expires_at)
 VALUES ($1, $2, $3, $4, $5)
@@ -35,6 +48,47 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 	return err
 }
 
+const createSSHKey = `-- name: CreateSSHKey :one
+INSERT INTO public.ssh_key (id, user_id, name, public_key, fingerprint)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, name, public_key, fingerprint, created_at
+`
+
+type CreateSSHKeyParams struct {
+	ID          string
+	UserID      string
+	Name        string
+	PublicKey   string
+	Fingerprint string
+}
+
+type CreateSSHKeyRow struct {
+	ID          string
+	Name        string
+	PublicKey   string
+	Fingerprint string
+	CreatedAt   pgtype.Timestamp
+}
+
+func (q *Queries) CreateSSHKey(ctx context.Context, arg CreateSSHKeyParams) (CreateSSHKeyRow, error) {
+	row := q.db.QueryRow(ctx, createSSHKey,
+		arg.ID,
+		arg.UserID,
+		arg.Name,
+		arg.PublicKey,
+		arg.Fingerprint,
+	)
+	var i CreateSSHKeyRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.PublicKey,
+		&i.Fingerprint,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteExpiredRefreshTokens = `-- name: DeleteExpiredRefreshTokens :execrows
 DELETE FROM public.refresh_token
 WHERE id IN (
@@ -46,6 +100,25 @@ WHERE id IN (
 
 func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context, maxRows int32) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredRefreshTokens, maxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSSHKey = `-- name: DeleteSSHKey :execrows
+DELETE FROM public.ssh_key
+WHERE id = $1
+  AND user_id = $2
+`
+
+type DeleteSSHKeyParams struct {
+	ID     string
+	UserID string
+}
+
+func (q *Queries) DeleteSSHKey(ctx context.Context, arg DeleteSSHKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSSHKey, arg.ID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}
@@ -100,6 +173,35 @@ func (q *Queries) GetUserIdentity(ctx context.Context, id string) (GetUserIdenti
 	return i, err
 }
 
+const getUserProfile = `-- name: GetUserProfile :one
+SELECT id, name, email, ssh_identifier, require_password, forwarding_password_hash
+FROM public."user"
+WHERE ssh_identifier = $1
+`
+
+type GetUserProfileRow struct {
+	ID                     string
+	Name                   string
+	Email                  string
+	SshIdentifier          string
+	RequirePassword        bool
+	ForwardingPasswordHash string
+}
+
+func (q *Queries) GetUserProfile(ctx context.Context, sshIdentifier string) (GetUserProfileRow, error) {
+	row := q.db.QueryRow(ctx, getUserProfile, sshIdentifier)
+	var i GetUserProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.SshIdentifier,
+		&i.RequirePassword,
+		&i.ForwardingPasswordHash,
+	)
+	return i, err
+}
+
 const getVerifiedSSHIdentifier = `-- name: GetVerifiedSSHIdentifier :one
 SELECT ssh_identifier
 FROM public."user"
@@ -112,6 +214,73 @@ func (q *Queries) GetVerifiedSSHIdentifier(ctx context.Context, sshIdentifier st
 	var ssh_identifier string
 	err := row.Scan(&ssh_identifier)
 	return ssh_identifier, err
+}
+
+const getVerifiedUserBySSHIdentifier = `-- name: GetVerifiedUserBySSHIdentifier :one
+SELECT id, ssh_identifier, require_password, forwarding_password_hash
+FROM public."user"
+WHERE ssh_identifier = $1
+  AND email_verified = true
+`
+
+type GetVerifiedUserBySSHIdentifierRow struct {
+	ID                     string
+	SshIdentifier          string
+	RequirePassword        bool
+	ForwardingPasswordHash string
+}
+
+func (q *Queries) GetVerifiedUserBySSHIdentifier(ctx context.Context, sshIdentifier string) (GetVerifiedUserBySSHIdentifierRow, error) {
+	row := q.db.QueryRow(ctx, getVerifiedUserBySSHIdentifier, sshIdentifier)
+	var i GetVerifiedUserBySSHIdentifierRow
+	err := row.Scan(
+		&i.ID,
+		&i.SshIdentifier,
+		&i.RequirePassword,
+		&i.ForwardingPasswordHash,
+	)
+	return i, err
+}
+
+const listSSHKeysByUserID = `-- name: ListSSHKeysByUserID :many
+SELECT id, name, public_key, fingerprint, created_at
+FROM public.ssh_key
+WHERE user_id = $1
+ORDER BY created_at ASC, id ASC
+`
+
+type ListSSHKeysByUserIDRow struct {
+	ID          string
+	Name        string
+	PublicKey   string
+	Fingerprint string
+	CreatedAt   pgtype.Timestamp
+}
+
+func (q *Queries) ListSSHKeysByUserID(ctx context.Context, userID string) ([]ListSSHKeysByUserIDRow, error) {
+	rows, err := q.db.Query(ctx, listSSHKeysByUserID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSSHKeysByUserIDRow
+	for rows.Next() {
+		var i ListSSHKeysByUserIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.PublicKey,
+			&i.Fingerprint,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeRefreshTokenFamily = `-- name: RevokeRefreshTokenFamily :exec
@@ -178,6 +347,25 @@ func (q *Queries) RotateRefreshToken(ctx context.Context, arg RotateRefreshToken
 		&i.Email,
 	)
 	return i, err
+}
+
+const updateUserAuthSettings = `-- name: UpdateUserAuthSettings :exec
+UPDATE public."user"
+SET require_password = $1,
+    forwarding_password_hash = $2,
+    updated_at = now()
+WHERE id = $3
+`
+
+type UpdateUserAuthSettingsParams struct {
+	RequirePassword        bool
+	ForwardingPasswordHash string
+	ID                     string
+}
+
+func (q *Queries) UpdateUserAuthSettings(ctx context.Context, arg UpdateUserAuthSettingsParams) error {
+	_, err := q.db.Exec(ctx, updateUserAuthSettings, arg.RequirePassword, arg.ForwardingPasswordHash, arg.ID)
+	return err
 }
 
 const upsertGoogleUser = `-- name: UpsertGoogleUser :one

@@ -16,6 +16,8 @@ import (
 	proto "git.fossy.my.id/bagas/tunnel-please-grpc/gen"
 	"github.com/jackc/pgx/v5"
 	"github.com/lestrrat-go/jwx/v3/jwk"
+	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/crypto/ssh"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
@@ -70,22 +72,85 @@ func New(database authStore, jwkCache *jwk.Cache, cfg config.Config) *Server {
 	}
 }
 
+func checkResponse(authorized bool, user string, requirePassword, hasSSHKeys bool) *proto.CheckResponse {
+	response := proto.AuthorizationResponse_MESSAGE_TYPE_UNAUTHORIZED
+	if authorized {
+		response = proto.AuthorizationResponse_MESSAGE_TYPE_AUTHORIZED
+	}
+	return &proto.CheckResponse{
+		Response:        response,
+		User:            user,
+		RequirePassword: requirePassword,
+		HasSshKeys:      hasSSHKeys,
+	}
+}
+
 func (s *Server) Check(ctx context.Context, request *proto.CheckRequest) (*proto.CheckResponse, error) {
-	user, err := s.Database.GetVerifiedSSHIdentifier(ctx, request.GetAuthToken())
+	row, err := s.Database.GetVerifiedUserBySSHIdentifier(ctx, request.GetAuthToken())
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, status.Error(codes.Internal, "lookup verified identifier failed")
 	}
-	if user == "" {
-		return &proto.CheckResponse{
-			Response: proto.AuthorizationResponse_MESSAGE_TYPE_UNAUTHORIZED,
-			User:     "",
-		}, nil
+	if err != nil || row.SshIdentifier == "" {
+		return checkResponse(false, "", false, false), nil
 	}
+	count, err := s.Database.CountSSHKeysByUserID(ctx, row.ID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "count ssh keys failed")
+	}
+	return checkResponse(true, row.SshIdentifier, row.RequirePassword, count > 0), nil
+}
 
-	return &proto.CheckResponse{
-		Response: proto.AuthorizationResponse_MESSAGE_TYPE_AUTHORIZED,
-		User:     user,
-	}, nil
+func (s *Server) CheckPassword(ctx context.Context, request *proto.PasswordCheckRequest) (*proto.CheckResponse, error) {
+	row, err := s.Database.GetVerifiedUserBySSHIdentifier(ctx, request.GetUsername())
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, status.Error(codes.Internal, "lookup verified identifier failed")
+	}
+	if err != nil || row.SshIdentifier == "" {
+		return checkResponse(false, "", false, false), nil
+	}
+	count, err := s.Database.CountSSHKeysByUserID(ctx, row.ID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "count ssh keys failed")
+	}
+	hasSSHKeys := count > 0
+	unauthorized := checkResponse(false, row.SshIdentifier, row.RequirePassword, hasSSHKeys)
+	if hasSSHKeys || row.ForwardingPasswordHash == "" {
+		return unauthorized, nil
+	}
+	if bcrypt.CompareHashAndPassword([]byte(row.ForwardingPasswordHash), []byte(request.GetPassword())) != nil {
+		return unauthorized, nil
+	}
+	return checkResponse(true, row.SshIdentifier, row.RequirePassword, hasSSHKeys), nil
+}
+
+func (s *Server) CheckPublicKey(ctx context.Context, request *proto.PublicKeyCheckRequest) (*proto.CheckResponse, error) {
+	row, err := s.Database.GetVerifiedUserBySSHIdentifier(ctx, request.GetUsername())
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, status.Error(codes.Internal, "lookup verified identifier failed")
+	}
+	if err != nil || row.SshIdentifier == "" {
+		return checkResponse(false, "", false, false), nil
+	}
+	keys, err := s.Database.ListSSHKeysByUserID(ctx, row.ID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "list ssh keys failed")
+	}
+	hasSSHKeys := len(keys) > 0
+	unauthorized := checkResponse(false, row.SshIdentifier, row.RequirePassword, hasSSHKeys)
+	if !hasSSHKeys {
+		return unauthorized, nil
+	}
+	publicKey, err := ssh.ParsePublicKey(request.GetPublicKey())
+	if err != nil {
+		return unauthorized, nil
+	}
+	fingerprint := ssh.FingerprintSHA256(publicKey)
+	for _, key := range keys {
+		if key.Fingerprint == fingerprint {
+			return checkResponse(true, row.SshIdentifier, row.RequirePassword, hasSSHKeys), nil
+		}
+	}
+	return unauthorized, nil
 }
 
 func (s *Server) Subscribe(event grpc.BidiStreamingServer[proto.Node, proto.Events]) error {
@@ -452,6 +517,10 @@ func (s *Server) StartAPI(ctx context.Context, Addr string) error {
 	handler.HandleFunc("GET /api/auth/callback", s.handleCallback)
 	handler.HandleFunc("POST /api/auth/refresh", s.handleRefresh)
 	handler.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	handler.HandleFunc("GET /api/auth/me", s.withAuth(s.handleAuthMe))
+	handler.HandleFunc("PUT /api/auth/settings", s.withAuth(s.handleAuthSettings))
+	handler.HandleFunc("POST /api/auth/ssh-keys", s.withAuth(s.handleCreateSSHKey))
+	handler.HandleFunc("DELETE /api/auth/ssh-keys/{id}", s.withAuth(s.handleDeleteSSHKey))
 	handler.HandleFunc("PATCH /api/session/{node}", s.withAuth(s.handlePatchSession))
 	handler.HandleFunc("DELETE /api/session/{node}/{type}/{session}", s.withAuth(s.handleDeleteSession))
 	handler.HandleFunc("GET /api/sessions", s.withAuth(s.handleGetSessions))

@@ -28,6 +28,34 @@ func (s *stubAuthStore) GetVerifiedSSHIdentifier(context.Context, string) (strin
 	return "", pgx.ErrNoRows
 }
 
+func (s *stubAuthStore) GetVerifiedUserBySSHIdentifier(context.Context, string) (repository.GetVerifiedUserBySSHIdentifierRow, error) {
+	return repository.GetVerifiedUserBySSHIdentifierRow{}, pgx.ErrNoRows
+}
+
+func (s *stubAuthStore) GetUserProfile(context.Context, string) (repository.GetUserProfileRow, error) {
+	return repository.GetUserProfileRow{}, pgx.ErrNoRows
+}
+
+func (s *stubAuthStore) ListSSHKeysByUserID(context.Context, string) ([]repository.ListSSHKeysByUserIDRow, error) {
+	return nil, nil
+}
+
+func (s *stubAuthStore) CountSSHKeysByUserID(context.Context, string) (int64, error) {
+	return 0, nil
+}
+
+func (s *stubAuthStore) CreateSSHKey(context.Context, repository.CreateSSHKeyParams) (repository.CreateSSHKeyRow, error) {
+	return repository.CreateSSHKeyRow{}, errors.New("not implemented")
+}
+
+func (s *stubAuthStore) DeleteSSHKey(context.Context, repository.DeleteSSHKeyParams) (int64, error) {
+	return 0, errors.New("not implemented")
+}
+
+func (s *stubAuthStore) UpdateUserAuthSettings(context.Context, repository.UpdateUserAuthSettingsParams) error {
+	return errors.New("not implemented")
+}
+
 func (s *stubAuthStore) UpsertGoogleUser(context.Context, repository.UpsertGoogleUserParams) (repository.UpsertGoogleUserRow, error) {
 	return repository.UpsertGoogleUserRow{}, errors.New("not implemented")
 }

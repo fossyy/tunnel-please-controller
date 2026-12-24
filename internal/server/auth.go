@@ -54,6 +54,13 @@ const (
 
 type authStore interface {
 	GetVerifiedSSHIdentifier(ctx context.Context, sshIdentifier string) (string, error)
+	GetVerifiedUserBySSHIdentifier(ctx context.Context, sshIdentifier string) (repository.GetVerifiedUserBySSHIdentifierRow, error)
+	GetUserProfile(ctx context.Context, sshIdentifier string) (repository.GetUserProfileRow, error)
+	ListSSHKeysByUserID(ctx context.Context, userID string) ([]repository.ListSSHKeysByUserIDRow, error)
+	CountSSHKeysByUserID(ctx context.Context, userID string) (int64, error)
+	CreateSSHKey(ctx context.Context, arg repository.CreateSSHKeyParams) (repository.CreateSSHKeyRow, error)
+	DeleteSSHKey(ctx context.Context, arg repository.DeleteSSHKeyParams) (int64, error)
+	UpdateUserAuthSettings(ctx context.Context, arg repository.UpdateUserAuthSettingsParams) error
 	UpsertGoogleUser(ctx context.Context, arg repository.UpsertGoogleUserParams) (repository.UpsertGoogleUserRow, error)
 	GetUserIdentity(ctx context.Context, id string) (repository.GetUserIdentityRow, error)
 	CreateRefreshToken(ctx context.Context, arg repository.CreateRefreshTokenParams) error

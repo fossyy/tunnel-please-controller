@@ -40,18 +40,33 @@ func openTestPool(t *testing.T) (*pgxpool.Pool, *repository.Queries) {
 func applyMigrations(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 
+	applyMigrationFile := func(name string) {
+		t.Helper()
+		sql, err := os.ReadFile(filepath.Join("..", "..", "internal", "db", "sqlc", "migrations", name))
+		if err != nil {
+			t.Fatalf("read migration %s: %v", name, err)
+		}
+		if _, err := pool.Exec(context.Background(), string(sql)); err != nil {
+			t.Fatalf("apply migration %s: %v", name, err)
+		}
+	}
+
 	if _, err := pool.Exec(context.Background(), "SELECT 1 FROM public.refresh_token LIMIT 1"); err == nil {
+		var timestamptz bool
+		if err = pool.QueryRow(context.Background(), "SELECT data_type = 'timestamp with time zone' FROM information_schema.columns WHERE table_schema='public' AND table_name='refresh_token' AND column_name='expires_at'").Scan(&timestamptz); err != nil {
+			t.Fatalf("check refresh_token migration: %v", err)
+		}
+		if !timestamptz {
+			applyMigrationFile("000005_refresh_token_timestamptz.up.sql")
+		}
 		var migrated bool
-		if err = pool.QueryRow(context.Background(), "SELECT data_type = 'timestamp with time zone' FROM information_schema.columns WHERE table_schema='public' AND table_name='refresh_token' AND column_name='expires_at'").Scan(&migrated); err == nil && migrated {
+		if err = pool.QueryRow(context.Background(), "SELECT to_regclass('public.ssh_key') IS NOT NULL AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'user' AND column_name = 'require_password')").Scan(&migrated); err != nil {
+			t.Fatalf("check user auth settings migration: %v", err)
+		}
+		if migrated {
 			return
 		}
-		migration, err := os.ReadFile(filepath.Join("..", "..", "internal", "db", "sqlc", "migrations", "000005_refresh_token_timestamptz.up.sql"))
-		if err != nil {
-			t.Fatalf("read migration 000005: %v", err)
-		}
-		if _, err := pool.Exec(context.Background(), string(migration)); err != nil {
-			t.Fatalf("apply migration 000005: %v", err)
-		}
+		applyMigrationFile("000006_user_auth_settings.up.sql")
 		return
 	}
 	entries, err := filepath.Glob(filepath.Join("..", "..", "internal", "db", "sqlc", "migrations", "*.up.sql"))

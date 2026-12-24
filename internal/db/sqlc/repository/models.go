@@ -54,15 +54,26 @@ type Session struct {
 	UserID    string
 }
 
+type SshKey struct {
+	ID          string
+	UserID      string
+	Name        string
+	PublicKey   string
+	Fingerprint string
+	CreatedAt   pgtype.Timestamp
+}
+
 type User struct {
-	ID            string
-	SshIdentifier string
-	Name          string
-	Email         string
-	EmailVerified bool
-	Image         pgtype.Text
-	CreatedAt     pgtype.Timestamp
-	UpdatedAt     pgtype.Timestamp
+	ID                     string
+	SshIdentifier          string
+	Name                   string
+	Email                  string
+	EmailVerified          bool
+	Image                  pgtype.Text
+	CreatedAt              pgtype.Timestamp
+	UpdatedAt              pgtype.Timestamp
+	RequirePassword        bool
+	ForwardingPasswordHash string
 }
 
 type Verification struct {
