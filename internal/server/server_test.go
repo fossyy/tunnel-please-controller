@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"git.fossy.my.id/bagas/tunnel-please-controller/internal/config"
+	"git.fossy.my.id/bagas/tunnel-please-controller/internal/db/sqlc/repository"
 	proto "git.fossy.my.id/bagas/tunnel-please-grpc/gen"
 	"github.com/jackc/pgx/v5"
 	"github.com/lestrrat-go/httprc/v3"
@@ -611,21 +612,50 @@ var _ config.Config = fakeConfig{}
 
 type fakeAuthStore struct {
 	authStore
-	identifier string
-	err        error
+	identifier      string
+	requirePassword bool
+	passwordHash    string
+	keyCount        int64
+	keys            []repository.ListSSHKeysByUserIDRow
+	err             error
 }
 
 func (f fakeAuthStore) GetVerifiedSSHIdentifier(context.Context, string) (string, error) {
 	return f.identifier, f.err
 }
 
+func (f fakeAuthStore) GetVerifiedUserBySSHIdentifier(context.Context, string) (repository.GetVerifiedUserBySSHIdentifierRow, error) {
+	if f.err != nil {
+		return repository.GetVerifiedUserBySSHIdentifierRow{}, f.err
+	}
+	if f.identifier == "" {
+		return repository.GetVerifiedUserBySSHIdentifierRow{}, nil
+	}
+	return repository.GetVerifiedUserBySSHIdentifierRow{
+		ID:                     "user-1",
+		SshIdentifier:          f.identifier,
+		RequirePassword:        f.requirePassword,
+		ForwardingPasswordHash: f.passwordHash,
+	}, nil
+}
+
+func (f fakeAuthStore) CountSSHKeysByUserID(context.Context, string) (int64, error) {
+	return f.keyCount, nil
+}
+
+func (f fakeAuthStore) ListSSHKeysByUserID(context.Context, string) ([]repository.ListSSHKeysByUserIDRow, error) {
+	return f.keys, nil
+}
+
 func TestCheckUserContract(t *testing.T) {
 	tests := []struct {
-		name         string
-		store        fakeAuthStore
-		wantResponse proto.AuthorizationResponse
-		wantUser     string
-		wantErr      bool
+		name           string
+		store          fakeAuthStore
+		wantResponse   proto.AuthorizationResponse
+		wantUser       string
+		wantRequire    bool
+		wantHasSSHKeys bool
+		wantErr        bool
 	}{
 		{
 			name:         "unknown user returns unauthorized without error",
@@ -642,6 +672,14 @@ func TestCheckUserContract(t *testing.T) {
 			store:        fakeAuthStore{identifier: "google-sub-1"},
 			wantResponse: proto.AuthorizationResponse_MESSAGE_TYPE_AUTHORIZED,
 			wantUser:     "google-sub-1",
+		},
+		{
+			name:           "verified user returns auth flags",
+			store:          fakeAuthStore{identifier: "google-sub-2", requirePassword: true, keyCount: 2},
+			wantResponse:   proto.AuthorizationResponse_MESSAGE_TYPE_AUTHORIZED,
+			wantUser:       "google-sub-2",
+			wantRequire:    true,
+			wantHasSSHKeys: true,
 		},
 		{
 			name:    "database error returns error",
@@ -664,6 +702,12 @@ func TestCheckUserContract(t *testing.T) {
 			}
 			if response.GetUser() != tt.wantUser {
 				t.Errorf("user = %q, want %q", response.GetUser(), tt.wantUser)
+			}
+			if response.GetRequirePassword() != tt.wantRequire {
+				t.Errorf("require_password = %t, want %t", response.GetRequirePassword(), tt.wantRequire)
+			}
+			if response.GetHasSshKeys() != tt.wantHasSSHKeys {
+				t.Errorf("has_ssh_keys = %t, want %t", response.GetHasSshKeys(), tt.wantHasSSHKeys)
 			}
 		})
 	}
