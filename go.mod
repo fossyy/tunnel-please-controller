@@ -3,7 +3,7 @@ module git.fossy.my.id/bagas/tunnel-please-controller
 go 1.26.0
 
 require (
-	git.fossy.my.id/bagas/tunnel-please-grpc v1.5.0
+	git.fossy.my.id/bagas/tunnel-please-grpc v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/joho/godotenv v1.5.1
 	github.com/lestrrat-go/httprc/v3 v3.0.6
@@ -32,5 +32,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260921155816-b14227669459 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace git.fossy.my.id/bagas/tunnel-please-grpc => ../tunnel-please-grpc

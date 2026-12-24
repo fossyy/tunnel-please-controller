@@ -1,3 +1,5 @@
+git.fossy.my.id/bagas/tunnel-please-grpc v1.6.0 h1:hNUP/yH/7XzzisQPJ8xhLgx2ATmlnhCpivQ7csTGPLw=
+git.fossy.my.id/bagas/tunnel-please-grpc v1.6.0/go.mod h1:Weh6ZujgWmT8XxD3Qba7sJ6r5eyUMB9XSWynqdyOoLo=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 h1:5RVFMOWjMyRy8cARdy79nAmgYw3hK/4HUq48LQ6Wwqo=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1/go.mod h1:ZXNYxsqcloTdSy/rNShjYzMhyjf0LaoftYK0p+A3h40=
