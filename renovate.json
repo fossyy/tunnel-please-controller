@@ -1,16 +1,8 @@
 {
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "group:all"
   ],
-  "packageRules": [
-    {
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "pin",
-        "digest"
-      ],
-      "automerge": true
-    }
-  ]
+  "prConcurrentLimit": 1,
+  "prHourlyLimit": 1
 }
